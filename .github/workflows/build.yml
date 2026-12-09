@@ -1,0 +1,95 @@
+name: build
+
+# Hedef: yalnizca Windows. CMakeLists.txt Windows disinda bilerek hata verir.
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GO_VERSION: '1.22'
+  ZIP_NAME: apr-engine-windows-x64
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Kodu indir
+        uses: actions/checkout@v4
+
+      - name: Go kur
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      # windows-latest imajinda MSVC + CMake hazir gelir; yine de acikca dogrula.
+      - name: Ortamı doğrula
+        shell: pwsh
+        run: |
+          cmake --version
+          go version
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+            # MSVC yolu: Visual Studio ortam betigi yalnizca bilgi amacli cagrilir.
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+            Write-Host "Visual Studio: $vs"
+          }
+
+      - name: CMake yapılandır (Visual Studio 2022, x64)
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Derle (Release)
+        run: cmake --build build --config Release --parallel
+
+      # Derleme adimlari basarisiz olduysa CI kirmizi olur; ama ciktinin
+      # gercekten olustugunu da dogrula. Eksik cikti = basarisiz is.
+      - name: Çıktıları doğrula
+        shell: pwsh
+        run: |
+          $root = "build\bin\Release"
+          $dll   = Join-Path $root "apr_engine.dll"
+          $gui   = Join-Path $root "apr_engine_gui.exe"
+          $bench = Join-Path $root "apr_bench.exe"
+          Write-Host "--- build\bin\Release icerigi ---"
+          Get-ChildItem -Recurse $root | Select-Object FullName, Length | Format-Table -AutoSize
+          $missing = @()
+          foreach ($f in @($dll, $gui, $bench)) { if (-not (Test-Path $f)) { $missing += $f } }
+          $shaders = Join-Path $root "shaders"
+          if (-not (Test-Path $shaders)) { $missing += $shaders }
+          if ($missing.Count -gt 0) {
+            Write-Error ("Eksik cikti: " + ($missing -join ", "))
+            exit 1
+          }
+
+      - name: ZIP paketle (dist)
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path "build\bin\Release").Path
+          $dist = Join-Path (Get-Location) "dist"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          $zip = Join-Path $dist "${{ env.ZIP_NAME }}.zip"
+          # ZIP kokunde: apr_engine.dll, apr_engine_gui.exe, apr_bench.exe, shaders\*
+          Push-Location $root
+          try {
+            & "$env:SystemRoot\System32\tar.exe" -a -cf $zip -- *
+          } finally { Pop-Location }
+          if (-not (Test-Path $zip)) { Write-Error "ZIP olusmadi"; exit 1 }
+          Get-ChildItem $dist
+
+      - name: Artifact yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}
+          path: dist/${{ env.ZIP_NAME }}.zip
+          if-no-files-found: error
+
+      # Derlenen dosyalari ayrica klasor olarak da birak (ZIP acmadan incelemek icin)
+      - name: Ham çıktılar
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}-dosyalar
+          path: build/bin/Release/
+          if-no-files-found: error
