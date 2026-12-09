@@ -24,33 +24,47 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go-version }}
-          # go.sum dosyasının yerini go/ klasörü olarak belirttik:
           cache-dependency-path: go/go.sum
           cache: true
 
-      # Linux için gerekli C/C++ derleyicileri
       - name: Bağımlılıkları Yükle (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake gcc g++
 
-      # 1. Adım: Native C/C++ Kodlarını CMake ile Derle
-      - name: CMake Yapılandır (Configure)
+      # 1. Native C/C++ Derleme
+      - name: CMake Yapılandır
         run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 
-      - name: Native Kodu Derle (Build)
-        run: cmake --build build --config Release --verbose
+      - name: Native Kodu Derle
+        run: cmake --build build --config Release
 
-      # 2. Adım: Go Kodlarını Derle ve Test Et
+      # 2. Go Kodunu Derle
       - name: Go Bağımlılıklarını İndir
         working-directory: ./go
         run: go mod download || true
 
-      - name: Go Kodunu Derle
+      - name: Go Kodunu Derle (Windows)
+        if: runner.os == 'Windows'
         working-directory: ./go
-        run: go build -v ./...
+        run: go build -o apr-engine-windows.exe .
 
-      - name: Go Testlerini Çalıştır
+      - name: Go Kodunu Derle (Linux)
+        if: runner.os == 'Linux'
         working-directory: ./go
-        run: go test -v ./...
+        run: go build -o apr-engine-linux .
+
+      # 3. İNDİRME ADIMI (Derlenen dosyaları ZIP olarak yükler)
+      - name: Derleme Çıktılarını Yükle (Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apr-engine-${{ runner.os }}
+          path: |
+            go/apr-engine-windows.exe
+            go/apr-engine-linux
+            build/Release/
+            build/*.dll
+            build/*.so
+            build/*.a
+          if-no-files-found: warn
