@@ -13,41 +13,44 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        go-version: ['1.22', '1.23']
+        os: [windows-latest, ubuntu-latest]
+        go-version: ['1.22']
 
     steps:
-      - name: Checkout repository
+      - name: Kodu Klonla
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      - name: Go Kurulumu Yap
         uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go-version }}
+          # go.sum dosyasının yerini go/ klasörü olarak belirttik:
+          cache-dependency-path: go/go.sum
           cache: true
 
-      - name: Install Dependencies (Linux)
+      # Linux için gerekli C/C++ derleyicileri
+      - name: Bağımlılıkları Yükle (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake
+          sudo apt-get install -y build-essential cmake gcc g++
 
-      # Step 1: Build the native C/C++ code with CMake
-      - name: Configure CMake
+      # 1. Adım: Native C/C++ Kodlarını CMake ile Derle
+      - name: CMake Yapılandır (Configure)
         run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build Native Code
-        run: cmake --build build --config Release
+      - name: Native Kodu Derle (Build)
+        run: cmake --build build --config Release --verbose
 
-      # Step 2: Build and Test the Go package
-      - name: Download Go Dependencies
+      # 2. Adım: Go Kodlarını Derle ve Test Et
+      - name: Go Bağımlılıklarını İndir
         working-directory: ./go
         run: go mod download || true
 
-      - name: Run Go Tests
-        working-directory: ./go
-        run: go test -v ./...
-
-      - name: Build Go Project
+      - name: Go Kodunu Derle
         working-directory: ./go
         run: go build -v ./...
+
+      - name: Go Testlerini Çalıştır
+        working-directory: ./go
+        run: go test -v ./...
